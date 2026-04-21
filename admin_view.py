@@ -6,16 +6,109 @@ from styles import *
 
 class AdminPortal:
     def __init__(self, root, user, logout_cb):
-        self.root = root
-        self.user = user
-        self.logout_cb = logout_cb
-        self._build()
+        """Initialize Admin Portal with validation"""
+        self.__root = root          # Private (name mangling)
+        self.__user = user          # Private
+        self.__logout_cb = logout_cb  # Private
+        self.__sidebar_btns = {}    # Private
+        self.__current_tab = None   # Private
+        self.content = None         # Will be set in _build
+        
+        # FIX 1: Validate admin user
+        if not self.__validate_admin():
+            return
+            
+        # FIX 2: Set window title
+        self.__root.title(f"MEDIPLUS — Admin Console | {self.__user.get('name', 'Admin')}")
+        
+        # FIX 3: Clear any existing content
+        for w in self.__root.winfo_children():
+            w.destroy()
+        
+        # Build the UI
+        self.__build()
+    
+    def __validate_admin(self):
+        """Validate that the current user is actually an admin"""
+        if self.__user.get('user_type') != 'admin':
+            messagebox.showerror("Access Denied", 
+                "You do not have admin privileges!\n\n"
+                "This portal is only accessible to administrators.")
+            self.__logout_cb()
+            return False
+        
+        # Also check if user_id is one of the known admins
+        admin_ids = ["Raju", "Tamid", "Durjoy", "242014131", "242014085", "242014211"]
+        user_id = self.__user.get('user_id', '')
+        user_name = self.__user.get('name', '')
+        
+        if user_id not in admin_ids and user_name not in admin_ids:
+            # Still allow but warn (optional)
+            print(f"Warning: {user_name} is admin but not in hardcoded list")
+        
+        return True
+    
+    # Public getter methods (controlled access)
+    def get_current_user(self):
+        """Provide read-only access to user data"""
+        return self.__user.copy()  # Return copy to prevent modification
+    
+    def get_root_window(self):
+        """Access to root window with validation"""
+        if self.__root.winfo_exists():
+            return self.__root
+        raise Exception("Window doesn't exist")
+    
+    # Public setter with validation
+    def set_current_tab(self, tab_name):
+        """Change current tab with validation"""
+        valid_tabs = ['Dashboard', 'Verify Users', 'Medicine Storage', 'Payments', 
+                      'Prescriptions', 'Medicine Orders', 'Funding', 'All Users']
+        if tab_name in valid_tabs:
+            self.__current_tab = tab_name
+            self.__update_sidebar_highlight(tab_name)
+        else:
+            raise ValueError(f"Invalid tab: {tab_name}")
+    
+    # Private methods (internal use only)
+    def __build(self):
+        """Build the UI - can't be called from outside"""
+        self._build()  # Call the actual build method
+    
+    def __update_sidebar_highlight(self, active_tab):
+        """Update sidebar button colors - internal"""
+        for label, btn in self.__sidebar_btns.items():
+            btn.config(bg=GOLD if label == active_tab else NAVY_LIGHT,
+                      fg=DARK_TEXT if label == active_tab else WHITE)
+    
+    # Property decorator for clean access
+    @property
+    def is_admin(self):
+        """Read-only property"""
+        return self.__user.get('user_type') == 'admin'
+    
+    @property
+    def user_name(self):
+        return self.__user.get('name', 'Unknown')
+    
+    @property
+    def root(self):
+        """Property to access root (for backward compatibility)"""
+        return self.__root
+    
+    @property
+    def user(self):
+        """Property to access user (for backward compatibility)"""
+        return self.__user
+    
+    @property
+    def logout_cb(self):
+        """Property to access logout callback"""
+        return self.__logout_cb
 
     def _build(self):
-        for w in self.root.winfo_children():
-            w.destroy()
-        root = self.root
-        root.title(f"MEDIPLUS — Admin Console | {self.user['name']}")
+        """Build the admin portal UI"""
+        root = self.__root
 
         # ── Top Nav ────────────────────────────────────────────────
         nav = tk.Frame(root, bg=NAVY)
@@ -31,7 +124,7 @@ class AdminPortal:
 
         right_nav = tk.Frame(nav_inner, bg=NAVY)
         right_nav.pack(side="right")
-        tk.Label(right_nav, text=f"⚡ {self.user['name']}",
+        tk.Label(right_nav, text=f"⚡ {self.__user.get('name', 'Admin')}",
                  font=FONT_SUB, fg=GOLD, bg=NAVY).pack(side="left", padx=12)
         make_button(right_nav, "Logout", self._logout, color=RED, padx=14, pady=6).pack(side="left")
 
@@ -47,7 +140,7 @@ class AdminPortal:
         tk.Label(sidebar, text="ADMIN MENU", font=("Helvetica", 9, "bold"),
                  fg=GRAY, bg=NAVY_LIGHT).pack(pady=(24, 8), padx=16, anchor="w")
 
-        self._sidebar_btns = {}
+        self.__sidebar_btns = {}
         menu_items = [
             ("🏠", "Dashboard", self._tab_dashboard),
             ("✅", "Verify Users", self._tab_verify),
@@ -66,22 +159,23 @@ class AdminPortal:
                             activebackground=GOLD, activeforeground=DARK_TEXT)
             btn.pack(fill="x")
             btn.config(command=lambda c=cmd, b=btn, lbl=label: self._sidebar_select(b, lbl, c))
-            self._sidebar_btns[label] = btn
+            self.__sidebar_btns[label] = btn
 
         self.content = tk.Frame(body, bg=OFF_WHITE)
         self.content.pack(side="right", fill="both", expand=True)
 
-        self._sidebar_select(self._sidebar_btns["Dashboard"], "Dashboard", self._tab_dashboard)
+        self._sidebar_select(self.__sidebar_btns["Dashboard"], "Dashboard", self._tab_dashboard)
 
     def _sidebar_select(self, active_btn, label, cmd):
-        for lbl, btn in self._sidebar_btns.items():
+        for lbl, btn in self.__sidebar_btns.items():
             btn.config(bg=GOLD if lbl == label else NAVY_LIGHT,
                        fg=DARK_TEXT if lbl == label else WHITE)
         cmd()
 
     def _clear_content(self):
-        for w in self.content.winfo_children():
-            w.destroy()
+        if self.content:
+            for w in self.content.winfo_children():
+                w.destroy()
 
     def _page_header(self, title, subtitle="", color=NAVY):
         hdr = tk.Frame(self.content, bg=color, pady=20)
@@ -357,7 +451,7 @@ class AdminPortal:
         make_button(btn_frame, "🗑 Delete Selected", delete_selected, color=RED, pady=8, padx=14).pack(side="left")
 
     def _edit_medicine_dialog(self, med):
-        win = tk.Toplevel(self.root)
+        win = tk.Toplevel(self.__root)
         win.title(f"Edit — {med['name']}")
         win.geometry("400x300")
         win.configure(bg=WHITE)
@@ -516,7 +610,7 @@ class AdminPortal:
                  font=FONT_SMALL, fg=GRAY, bg=OFF_WHITE).pack(side="bottom", pady=4)
 
     def _prescription_detail(self, presc):
-        win = tk.Toplevel(self.root)
+        win = tk.Toplevel(self.__root)
         win.title("Prescription Detail")
         win.geometry("520x400")
         win.configure(bg=WHITE)
@@ -755,4 +849,4 @@ class AdminPortal:
 
     def _logout(self):
         if messagebox.askyesno("Logout", "Are you sure you want to logout from Admin Console?"):
-            self.logout_cb()
+            self.__logout_cb()

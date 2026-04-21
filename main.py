@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import database  # Matches database.py
-from styles import * # Matches styles.py
+from styles import *  # Matches styles.py
 
 class MediPlusApp:
     def __init__(self, root):
@@ -163,52 +163,126 @@ class MediPlusApp:
                 btn.config(bg=GRAY_LIGHT, fg=DARK_TEXT)
 
     def _do_login(self):
+        """Handle login for all user types including Admin"""
         uid = self.login_id.get().strip()
-        pw  = self.login_pw.get().strip()
+        pw = self.login_pw.get().strip()
         role = self.role_var.get()
 
         if not uid or not pw:
             messagebox.showwarning("Missing Info", "Please enter User ID and Password.")
             return
 
+        # --- FIXED ADMIN LOGIN ---
         if role == "Admin":
+            # Special handling for admin login
             user = database.login_admin(uid, pw)
-        else:
-            type_map = {"Patient": "patient", "Doctor": "doctor", "Intern Doctor": "intern"}
-            user = database.login_user(uid, pw, type_map[role])
-
+            
+            # Debug output (remove in production)
+            print(f"Admin login attempt - Username: {uid}, Result: {user is not None}")
+            
+            if not user:
+                messagebox.showerror("Login Failed", 
+                    "Invalid admin credentials.\n\n"
+                    "Available Admins:\n"
+                    "• Username: Raju | Password: 242014131\n"
+                    "• Username: Tamid | Password: 242014085\n"
+                    "• Username: Durjoy | Password: 242014211")
+                return
+            
+            # Admin doesn't need approval check
+            self.current_user = user
+            self._launch_portal(role, user)
+            return
+        
+        # --- PATIENT, DOCTOR, INTERN LOGIN ---
+        type_map = {"Patient": "patient", "Doctor": "doctor", "Intern Doctor": "intern"}
+        db_role = type_map.get(role)
+        
+        if not db_role:
+            messagebox.showerror("Error", f"Unknown role: {role}")
+            return
+        
+        user = database.login_user(uid, pw, db_role)
+        
         if not user:
             messagebox.showerror("Login Failed", "Invalid credentials. Please try again.")
             return
-
-        if role != "Admin" and user.get("approved") == 0:
+        
+        # Check approval status for non-admin users
+        if user.get("approved") == 0:
             messagebox.showwarning("Pending Approval",
-                "Your account is pending admin approval.\nPlease wait for verification.")
+                "Your account is pending admin approval.\n"
+                "Please wait for verification by an administrator.\n\n"
+                "You will be notified once approved.")
             return
-
+        
         self.current_user = user
         self._launch_portal(role, user)
 
     def _launch_portal(self, role, user):
-        if role == "Patient":
-            import patient_view
-            patient_view.PatientPortal(self.root, user, self._show_homepage)
-        elif role in ("Doctor", "Intern Doctor"):
-            import doctor_view
-            doctor_view.DoctorPortal(self.root, user, self._show_homepage)
-        elif role == "Admin":
-            import admin_view
-            admin_view.AdminPortal(self.root, user, self._show_homepage)
+        """Launch the appropriate portal based on user role"""
+        try:
+            if role == "Patient":
+                import patient_view
+                # Clear current window before opening patient portal
+                for w in self.root.winfo_children():
+                    w.destroy()
+                patient_view.PatientPortal(self.root, user, self._show_homepage)
+                
+            elif role in ("Doctor", "Intern Doctor"):
+                import doctor_view
+                # Clear current window before opening doctor portal
+                for w in self.root.winfo_children():
+                    w.destroy()
+                doctor_view.DoctorPortal(self.root, user, self._show_homepage)
+                
+            elif role == "Admin":
+                import admin_view
+                # Clear current window before opening admin portal
+                for w in self.root.winfo_children():
+                    w.destroy()
+                admin_view.AdminPortal(self.root, user, self._show_homepage)
+                
+            else:
+                messagebox.showerror("Error", f"Unknown role: {role}")
+                
+        except ImportError as e:
+            messagebox.showerror("Module Error", 
+                f"Could not load {role} portal.\nError: {str(e)}\n\n"
+                f"Make sure {role.lower()}_view.py exists.")
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to launch portal: {str(e)}")
 
     def _open_register(self):
-        import user_management
-        user_management.RegisterWindow(self.root)
+        """Open registration window"""
+        try:
+            import user_management
+            user_management.RegisterWindow(self.root)
+        except ImportError as e:
+            messagebox.showerror("Error", f"Could not open registration: {str(e)}")
 
 
 def main():
+    """Main entry point for the application"""
     root = tk.Tk()
+    
+    # Set application icon (optional)
+    try:
+        root.iconbitmap('icon.ico')  # Add if you have an icon file
+    except:
+        pass
+    
+    # Create and run application
     app = MediPlusApp(root)
+    
+    # Handle window close event
+    def on_closing():
+        if messagebox.askokcancel("Quit", "Do you want to quit MEDIPLUS?"):
+            root.destroy()
+    
+    root.protocol("WM_DELETE_WINDOW", on_closing)
     root.mainloop()
+
 
 if __name__ == "__main__":
     main()
